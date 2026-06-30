@@ -1,0 +1,370 @@
+generator client {
+  provider   = "prisma-client-js"
+  engineType = "client"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum AgentStatus {
+  ACTIVE
+  INACTIVE
+
+  @@map("agent_status")
+}
+
+enum KnowledgeSourceType {
+  FILE
+  WEBSITE
+  QA
+
+  @@map("knowledge_source_type")
+}
+
+enum IngestionJobStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+
+  @@map("ingestion_job_status")
+}
+
+enum AgentChannelType {
+  WHATSAPP_UNOFFICIAL
+  WHATSAPP_OFFICIAL
+  WEB_WIDGET
+
+  @@map("agent_channel_type")
+}
+
+enum WidgetChatMessageRole {
+  USER
+  ASSISTANT
+  SYSTEM
+
+  @@map("widget_chat_message_role")
+}
+
+model Agent {
+  id                 String      @id @default(uuid())
+  tenant_id          String
+  company_id         String?
+  created_by_user_id String?
+  name               String
+  status             AgentStatus  @default(ACTIVE)
+  system_prompt      String       @db.Text
+  model_config       Json?
+  created_at         DateTime     @default(now())
+  updated_at         DateTime     @updatedAt
+  deleted_at         DateTime?
+
+  knowledge_base_bindings AgentKnowledgeBase[]
+  qa_entries              AgentQA[]
+  channel_bindings        AgentChannelBinding[]
+  model_policy            AgentModelPolicy?
+  ingestion_jobs          IngestionJob[]
+  conversation_tests      AgentConversationTest[]
+  widget_chat_sessions    WidgetChatSession[]
+  widget_chat_messages    WidgetChatMessage[]
+
+  @@index([tenant_id])
+  @@index([tenant_id, company_id])
+  @@index([tenant_id, deleted_at])
+  @@map("agents")
+}
+
+model WidgetChatSession {
+  id               String   @id @default(uuid())
+  tenant_id        String
+  company_id       String?
+  agent_id         String
+  origin           String?
+  memory_summary   String?  @db.Text
+  metadata         Json?
+  last_activity_at DateTime @default(now())
+  expires_at       DateTime
+  created_at       DateTime @default(now())
+  updated_at       DateTime @updatedAt
+  deleted_at       DateTime?
+
+  agent    Agent               @relation(fields: [agent_id], references: [id], onDelete: Cascade)
+  messages WidgetChatMessage[]
+
+  @@index([tenant_id])
+  @@index([tenant_id, company_id])
+  @@index([agent_id, created_at])
+  @@index([expires_at])
+  @@index([deleted_at])
+  @@map("widget_chat_sessions")
+}
+
+model WidgetChatMessage {
+  id               String                @id @default(uuid())
+  tenant_id        String
+  company_id       String?
+  agent_id         String
+  session_id       String
+  role             WidgetChatMessageRole
+  content          String                @db.Text
+  metadata         Json?
+  estimated_tokens Int?
+  created_at       DateTime              @default(now())
+
+  agent   Agent             @relation(fields: [agent_id], references: [id], onDelete: Cascade)
+  session WidgetChatSession @relation(fields: [session_id], references: [id], onDelete: Cascade)
+
+  @@index([tenant_id])
+  @@index([tenant_id, company_id])
+  @@index([agent_id, created_at])
+  @@index([session_id, created_at])
+  @@map("widget_chat_messages")
+}
+
+model WidgetReplayNonce {
+  id          String   @id @default(uuid())
+  jti         String
+  tenant_id   String
+  company_id  String?
+  agent_id    String
+  origin      String?
+  first_ip    String?
+  hit_count   Int      @default(1)
+  expires_at  DateTime
+  first_seen_at DateTime @default(now())
+  last_seen_at DateTime @default(now())
+  created_at  DateTime @default(now())
+  updated_at  DateTime @updatedAt
+
+  @@unique([jti, tenant_id, agent_id])
+  @@index([expires_at])
+  @@index([tenant_id])
+  @@index([agent_id])
+  @@map("widget_replay_nonces")
+}
+
+model KnowledgeBase {
+  id                 String   @id @default(uuid())
+  tenant_id          String
+  company_id         String?
+  created_by_user_id String?
+  name               String
+  description        String?
+  created_at         DateTime @default(now())
+  updated_at         DateTime @updatedAt
+  deleted_at         DateTime?
+
+  sources        KnowledgeSource[]
+  chunks         KnowledgeChunk[]
+  agent_bindings AgentKnowledgeBase[]
+  ingestion_jobs IngestionJob[]
+
+  @@index([tenant_id])
+  @@index([tenant_id, company_id])
+  @@index([tenant_id, deleted_at])
+  @@map("knowledge_bases")
+}
+
+model KnowledgeSource {
+  id                    String              @id @default(uuid())
+  tenant_id             String
+  company_id            String?
+  created_by_user_id    String?
+  knowledge_base_id     String
+  source_type           KnowledgeSourceType
+  display_name          String
+  source_url            String?
+  source_storage_url    String?
+  source_checksum       String?
+  source_size_bytes     Int?
+  source_content_type   String?
+  discovered_url_count  Int?
+  processed_url_count   Int?
+  created_at            DateTime            @default(now())
+  updated_at            DateTime            @updatedAt
+  deleted_at            DateTime?
+
+  knowledge_base KnowledgeBase @relation(fields: [knowledge_base_id], references: [id], onDelete: Cascade)
+  chunks         KnowledgeChunk[]
+  ingestion_jobs IngestionJob[]
+
+  @@index([tenant_id])
+  @@index([knowledge_base_id])
+  @@index([tenant_id, company_id])
+  @@index([tenant_id, deleted_at])
+  @@map("knowledge_sources")
+}
+
+model KnowledgeChunk {
+  id                      String   @id @default(uuid())
+  tenant_id               String
+  company_id              String?
+  created_by_user_id      String?
+  knowledge_base_id       String
+  knowledge_source_id     String?
+  source_type             KnowledgeSourceType
+  source_reference_id     String?
+  chunk_content           String   @db.Text
+  chunk_token_count       Int
+  chunk_sequence          Int
+  metadata                Json?
+  embedding_vector        Unsupported("vector")?
+  embedding_model         String?
+  created_at              DateTime @default(now())
+  updated_at              DateTime @updatedAt
+  deleted_at              DateTime?
+
+  knowledge_base   KnowledgeBase   @relation(fields: [knowledge_base_id], references: [id], onDelete: Cascade)
+  knowledge_source KnowledgeSource? @relation(fields: [knowledge_source_id], references: [id], onDelete: SetNull)
+
+  @@index([tenant_id])
+  @@index([knowledge_base_id])
+  @@index([knowledge_source_id])
+  @@index([tenant_id, company_id])
+  @@index([tenant_id, deleted_at])
+  @@map("knowledge_chunks")
+}
+
+model AgentKnowledgeBase {
+  id                 String   @id @default(uuid())
+  tenant_id          String
+  company_id         String?
+  created_by_user_id String?
+  agent_id           String
+  knowledge_base_id  String
+  created_at         DateTime @default(now())
+
+  agent          Agent         @relation(fields: [agent_id], references: [id], onDelete: Cascade)
+  knowledge_base KnowledgeBase @relation(fields: [knowledge_base_id], references: [id], onDelete: Cascade)
+
+  @@unique([agent_id, knowledge_base_id])
+  @@index([tenant_id])
+  @@index([tenant_id, company_id])
+  @@map("agent_knowledge_bases")
+}
+
+model AgentQA {
+  id                 String   @id @default(uuid())
+  tenant_id          String
+  company_id         String?
+  created_by_user_id String?
+  agent_id           String
+  question           String   @db.Text
+  answer             String   @db.Text
+  created_at         DateTime @default(now())
+  updated_at         DateTime @updatedAt
+  deleted_at         DateTime?
+
+  agent Agent @relation(fields: [agent_id], references: [id], onDelete: Cascade)
+
+  @@index([tenant_id])
+  @@index([agent_id])
+  @@index([tenant_id, company_id])
+  @@index([tenant_id, deleted_at])
+  @@map("agent_qas")
+}
+
+model IngestionJob {
+  id                    String             @id @default(uuid())
+  tenant_id             String
+  company_id            String?
+  created_by_user_id    String?
+  agent_id              String?
+  knowledge_base_id     String
+  knowledge_source_id   String?
+  source_type           KnowledgeSourceType
+  status                IngestionJobStatus @default(PENDING)
+  total_items           Int                @default(0)
+  processed_items       Int                @default(0)
+  failed_items          Int                @default(0)
+  status_message        String?
+  error_message         String?
+  started_at            DateTime?
+  finished_at           DateTime?
+  created_at            DateTime           @default(now())
+  updated_at            DateTime           @updatedAt
+
+  agent            Agent?          @relation(fields: [agent_id], references: [id], onDelete: SetNull)
+  knowledge_base   KnowledgeBase   @relation(fields: [knowledge_base_id], references: [id], onDelete: Cascade)
+  knowledge_source KnowledgeSource? @relation(fields: [knowledge_source_id], references: [id], onDelete: SetNull)
+
+  @@index([tenant_id])
+  @@index([knowledge_base_id])
+  @@index([agent_id])
+  @@index([status])
+  @@index([tenant_id, company_id])
+  @@map("ingestion_jobs")
+}
+
+model AgentChannelBinding {
+  id                    String           @id @default(uuid())
+  tenant_id             String
+  company_id            String?
+  created_by_user_id    String?
+  agent_id              String
+  channel_type          AgentChannelType
+  channel_label         String?
+  channel_reference_id  String?
+  is_enabled            Boolean          @default(true)
+  priority_order        Int              @default(1)
+  channel_config        Json?
+  created_at            DateTime         @default(now())
+  updated_at            DateTime         @updatedAt
+
+  agent Agent @relation(fields: [agent_id], references: [id], onDelete: Cascade)
+
+  @@index([tenant_id])
+  @@index([agent_id])
+  @@index([tenant_id, company_id])
+  @@index([channel_type, is_enabled])
+  @@map("agent_channel_bindings")
+}
+
+model AgentModelPolicy {
+  id                          String   @id @default(uuid())
+  tenant_id                   String
+  company_id                  String?
+  created_by_user_id          String?
+  agent_id                    String   @unique
+  chat_model                  String
+  fallback_chat_model         String?
+  temperature                 Float    @default(0.7)
+  max_output_tokens           Int      @default(1024)
+  max_retrieval_context_tokens Int     @default(1800)
+  retrieval_top_k             Int      @default(12)
+  model_policy_config         Json?
+  created_at                  DateTime @default(now())
+  updated_at                  DateTime @updatedAt
+
+  agent Agent @relation(fields: [agent_id], references: [id], onDelete: Cascade)
+
+  @@index([tenant_id])
+  @@index([agent_id])
+  @@index([tenant_id, company_id])
+  @@map("agent_model_policies")
+}
+
+model AgentConversationTest {
+  id                         String   @id @default(uuid())
+  tenant_id                  String
+  company_id                 String?
+  created_by_user_id         String?
+  agent_id                   String
+  input_message              String   @db.Text
+  output_message             String   @db.Text
+  used_context_sources       Json?
+  used_context_token_count   Int      @default(0)
+  used_history_token_count   Int      @default(0)
+  used_output_token_count    Int      @default(0)
+  used_model                 String?
+  response_latency_ms        Int?
+  created_at                 DateTime @default(now())
+
+  agent Agent @relation(fields: [agent_id], references: [id], onDelete: Cascade)
+
+  @@index([tenant_id])
+  @@index([agent_id])
+  @@index([tenant_id, company_id])
+  @@map("agent_conversation_tests")
+}

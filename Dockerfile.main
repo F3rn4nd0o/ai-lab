@@ -1,0 +1,71 @@
+# syntax=docker/dockerfile:1.6
+###################
+# BUILD FOR LOCAL DEVELOPMENT
+###################
+
+FROM node:22-alpine AS development
+
+# Instalar OpenSSL (remover versão específica)
+RUN apk add --no-cache openssl
+
+WORKDIR /app
+
+COPY --chown=node:node package.json ./
+RUN --mount=type=cache,target=/usr/local/share/.cache/yarn,sharing=locked \
+    yarn install
+
+COPY --chown=node:node . .
+
+USER node
+
+######################
+# BUILD FOR PRODUCTION
+######################
+FROM node:22-alpine AS build
+
+WORKDIR /app
+
+# Instalar OpenSSL (remover versão específica)
+RUN apk add --no-cache openssl
+
+COPY --chown=node:node package*.json ./
+COPY --chown=node:node --from=development /app/node_modules ./node_modules
+COPY --chown=node:node . .
+
+ENV NODE_ENV=production
+# Prisma generate exige DATABASE_URL no schema; não conecta ao DB no build.
+ARG DATABASE_URL=postgresql://build:build@localhost:5432/build
+ENV DATABASE_URL=${DATABASE_URL}
+
+RUN yarn run prisma generate && yarn build
+
+RUN --mount=type=cache,target=/usr/local/share/.cache/yarn,sharing=locked \
+    yarn install --production
+
+RUN wget -O /app/dumb-init https://github.com/Yelp/dumb-init/releases/download/v1.2.5/dumb-init_1.2.5_x86_64 && \
+  chmod -v +x /app/dumb-init
+
+USER node
+
+###################
+# PRODUCTION
+###################
+
+FROM node:22-alpine AS production
+
+WORKDIR /app
+
+# Instalar OpenSSL (remover versão específica)
+RUN apk add --no-cache openssl
+
+COPY --chown=node:node --from=build /app/build build/
+COPY --chown=node:node --from=build /app/dumb-init dumb-init
+COPY --chown=node:node --from=build /app/node_modules ./node_modules
+COPY --chown=node:node --from=build /app/prisma prisma/
+COPY --chown=node:node --from=build /app/prisma.config.ts ./
+COPY --chown=node:node --from=build /app/scripts scripts/
+
+USER node
+
+ENTRYPOINT ["/app/dumb-init", "--"]
+CMD ["sh", "scripts/prod.init.sh"]

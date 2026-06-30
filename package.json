@@ -1,0 +1,34 @@
+{
+  "name": "ai",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsup src/server.ts src/app.ts --out-dir build",
+    "start": "node build/server.js",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate deploy",
+    "db:migrate:dev": "prisma migrate dev",
+    "db:studio": "prisma studio"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "prisma": "7.3.0",
+    "tsup": "^8.5.1",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.3"
+  },
+  "dependencies": {
+    "@fastify/cors": "^11.2.0",
+    "@fastify/multipart": "^9.2.1",
+    "@prisma/adapter-pg": "7.3.0",
+    "@prisma/client": "7.3.0",
+    "dotenv": "^17.2.4",
+    "fastify": "^5.7.4",
+    "jose": "^6.0.0",
+    "openai": "4.77.0",
+    "pdf-parse": "^2.4.5",
+    "pg": "^8.13.0",
+    "zod": "^3.23.0"
+  }
+}
